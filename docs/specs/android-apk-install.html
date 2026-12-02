@@ -83,9 +83,9 @@ td:first-child { width: 26%; min-width: 112px; }
 <body>
 <main>
 <header>
-  <p class="meta">KMP Updater · v0.3.0 · 2026-11-19</p>
+  <p class="meta">KMP Updater · v0.4.0 · 2026-12-03</p>
   <h1>下载完成后，在 Android 上安装更新</h1>
-  <p>Android 宿主在 Manifest 声明安装权限，再调用核心 API 或换用 Android Compose 入口，即可把已下载的 APK 交给设备安装流程。用户在 Android 界面确认覆盖安装。</p>
+  <p>Android 宿主在 Manifest 声明安装权限，再调用核心 API 或换用 Android Compose 入口，即可把已下载的 APK 交给设备安装流程。Android 12 及以上请求免确认自更新，系统仍可要求用户确认；旧版本继续打开 APK 安装界面。</p>
 </header>
 <nav aria-label="文档目录">
   <a href="#scope">交付范围</a>
@@ -101,8 +101,8 @@ td:first-child { width: 26%; min-width: 112px; }
   <ul>
     <li>面向 <strong>Android 7.0（API 24）及以上</strong>，安装与当前宿主同包名、签名兼容、版本更高的完整单 APK。APK 可按设备 ABI 分发，但单个下载产物必须可独立安装。</li>
     <li><code>updater</code> 的 Android 变体提供安装和授权设置入口。<code>updater-compose</code> 提供可选的 <code>AndroidUpdateHost</code>，包含安装按钮、设置引导和本地错误提示。</li>
-    <li>使用安装能力的宿主主动声明 <code>REQUEST_INSTALL_PACKAGES</code>。库 Manifest 合并私有 FileProvider，宿主无需自行配置 provider。</li>
-    <li>首版的系统交接范围止于提交请求。静默安装、系统安装结果监听、重启应用、安装其他应用、AAB 和需要整组提交的 split APK 留待后续单独设计。</li>
+    <li>使用安装能力的宿主主动声明 <code>REQUEST_INSTALL_PACKAGES</code>。库 Manifest 合并私有 FileProvider 和安装结果 Receiver，宿主无需自行配置。</li>
+    <li>API 31+ 请求免确认自更新并监听 Session 结果；系统仍可要求用户确认。API 24–30 仅交接 APK Intent。不提供绕过系统条件的静默安装、重启应用、安装其他应用、AAB 或 split APK 安装。</li>
   </ul>
   <p class="refs">现有下载流程已经交付 <code>DownloadResult.Completed.file</code>。Android 使用内部存储，Compose 的通用完成动作返回布尔值。 <a href="v0.2-in-app-download.html">应用内下载 spec</a> · <a href="../../README.md#应用内下载">当前接入说明</a> · <a href="../../updater-compose/src/commonMain/kotlin/top/ntutn/updater/compose/DownloadState.kt">完成动作源码</a></p>
 </section>
@@ -113,19 +113,19 @@ td:first-child { width: 26%; min-width: 112px; }
     <li>下载更新</li>
     <li>点击「安装更新」</li>
     <li>核对本地 APK</li>
-    <li>Android 显示安装确认</li>
+    <li>Android 安装，必要时确认</li>
   </ol>
   <div class="table"><table>
     <thead><tr><th scope="col">场景</th><th scope="col">用户看到的行为</th></tr></thead>
     <tbody>
       <tr><td>下载完成</td><td>保留版本和文件信息。安装模式下主操作为「安装更新」，次操作为「完成」。点击安装后显示「正在准备安装…」，合并重复点击。</td></tr>
       <tr><td>Android 8.0 及以上未授权</td><td>提示「请允许此应用安装未知应用，返回后再点安装更新」。用户可点「打开设置」，返回后用原 APK 再点「安装更新」。每次点击重新读取权限。拒绝授权或直接返回时，下载仍处于完成状态。</td></tr>
-      <tr><td>安装请求已交出</td><td>Android 负责安装确认、取消与失败提示。宿主若恢复到原弹窗，可提示「安装请求已交给 Android」，并允许用户重新打开安装界面。原 APK 可复用。</td></tr>
+      <tr><td>安装请求已交出</td><td>API 31+ 持久化 Session 结果，前台展示安装中、待确认、成功或失败；旧版继续由 Android 负责确认与错误提示。原 APK 可复用。</td></tr>
       <tr><td>APK 无效或已丢失</td><td>保留对应的失败提示。文件消失或内容无效时，用户可关闭弹窗，再检查并重新下载。包名不符或版本过低时，提示用户需要当前应用的更新版本。</td></tr>
       <tr><td>设置或安装界面无法打开</td><td>保留下载结果和错误提示，用户可重试或关闭。设备限制可继续由 Android 设置或安装界面说明。</td></tr>
     </tbody>
   </table></div>
-  <p class="callout"><strong>「已交出」的判定点是 Activity 启动调用正常返回。</strong> Android 之后可能显示选择界面、拒绝安装、由用户取消或替换宿主进程。宿主下次启动时使用设备的实际已装版本。</p>
+  <p class="callout"><strong>「已交出」不代表安装成功。</strong> API 31+ 的判定点是 Session.commit 正常返回，旧版本是 Activity 启动调用正常返回。Android 之后可能要求确认、拒绝安装、由用户取消或替换宿主进程；Session 路径通过回调和设备的实际已装版本核对结果。</p>
 </section>
 
 <section id="api">
@@ -149,7 +149,28 @@ public fun openAndroidInstallPermissionSettings(
 
 public enum class AndroidInstallSettingsResult {
     Opened, Unsupported, PermissionNotDeclared, ActivityUnavailable, SettingsUnavailable,
-}</code></pre>
+}
+
+// 只读，但包含磁盘 / Binder 读取：在 IO 线程调用。
+public fun getAndroidUpdateInstallStatus(context: Context): AndroidInstallSessionStatus?
+public fun observeAndroidUpdateInstallStatus(context: Context): Flow&lt;AndroidInstallSessionStatus?&gt;
+public suspend fun continueAndroidUpdateInstall(activity: Activity): AndroidInstallResult
+public suspend fun cancelAndroidUpdateInstall(context: Context, sessionId: Int): AndroidInstallResult
+public suspend fun acknowledgeAndroidUpdateInstallStatus(
+    context: Context, status: AndroidInstallSessionStatus,
+)
+
+public enum class AndroidInstallSessionState {
+    Installing, UserActionRequired, Confirming, Succeeded, Failed,
+}
+public data class AndroidInstallSessionStatus(
+    val sessionId: Int,
+    val versionCode: Long,
+    val state: AndroidInstallSessionState,
+    val platformStatus: Int?,
+    val acknowledged: Boolean = false,
+)</code></pre>
+  <p><code>UpdateInstallReceiver</code> 由库 Manifest 注册，仅用于接收显式 PendingIntent 的安装结果，不由宿主直接调用。所有 SDK 安装入口应在同一进程使用。</p>
   <p>使用自定义界面的接入方在前台点击时，将 <code>downloader.download(release)</code> 返回的完成文件传入。收到 <code>PermissionRequired</code> 时显示设置操作，用户点击该操作后调用设置入口。APK 读取和解析在 IO 调度器上执行，安装与设置界面从主线程启动。设置入口由主线程调用。</p>
   <div class="table"><table>
     <thead><tr><th scope="col">AndroidInstallError</th><th scope="col">判定条件</th></tr></thead>
@@ -159,7 +180,8 @@ public enum class AndroidInstallSettingsResult {
       <tr><td><code>PermissionNotDeclared</code></td><td>API 26 及以上的宿主合并 Manifest 缺少安装权限声明。属于接入配置问题，显示提示即可。</td></tr>
       <tr><td><code>ActivityUnavailable</code><br><code>ProviderUnavailable</code></td><td>当前 Activity 已结束或销毁，或无法建立有效的文件 URI 与交接准备状态。</td></tr>
       <tr><td><code>InstallerUnavailable</code><br><code>LaunchDenied</code></td><td>设备没有匹配的 Activity，或 Android 拒绝启动。设置启动失败统一返回 <code>SettingsUnavailable</code>。</td></tr>
-      <tr><td><code>Busy</code></td><td>同一个文件正处于准备或交接中，当前请求可稍后重试。</td></tr>
+      <tr><td><code>Busy</code></td><td>同一个文件正处于准备或交接中，或已有待处理 Session。等待结果或显式取消后重试。</td></tr>
+      <tr><td><code>ConfirmationUnavailable</code></td><td>进程恢复时无法重新获得系统确认。旧 Session 被放弃并标为失败，可重新发起安装。</td></tr>
     </tbody>
   </table></div>
   <p>宿主持有 Activity，SDK 只在本次调用期间使用。调用应绑定当前前台界面的生命周期，界面失活时取消尚未交接的准备任务。取消传播 <code>CancellationException</code>；已经发出的请求由 Android 继续处理。库错误仅返回枚举，避免暴露私有路径、文件 URI 或下载地址。</p>
@@ -169,7 +191,9 @@ public enum class AndroidInstallSettingsResult {
   <h2>Android 实现</h2>
   <h3>按系统版本授权</h3>
   <pre><code>&lt;!-- 启用安装能力的宿主 AndroidManifest.xml --&gt;
-&lt;uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" /&gt;</code></pre>
+&lt;uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" /&gt;
+&lt;!-- API 31+ 免确认更新的条件之一，不保证静默安装。 --&gt;
+&lt;uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" /&gt;</code></pre>
   <ul>
     <li><strong>API 26 及以上。</strong> 从自身 <code>PackageInfo.requestedPermissions</code> 检查宿主声明，再使用 <code>canRequestPackageInstalls()</code> 查询授权。授权为 false 时返回 <code>PermissionRequired</code>。用户主动打开设置时使用 <code>ACTION_MANAGE_UNKNOWN_APP_SOURCES</code> 和 <code>package:&lt;宿主 applicationId&gt;</code>，每次重新提交前复查实际状态。权限查询或启动被系统拒绝时返回可处理的错误。</li>
     <li><strong>API 24–25。</strong> 直接走 APK 交接，由系统安装流程处理设备的全局未知来源选项。安装授权设置入口在这些版本返回 <code>Unsupported</code>。</li>
@@ -189,7 +213,7 @@ public enum class AndroidInstallSettingsResult {
   <p>Android 与 JVM 共用下载流程，在流式写盘时增量计算原始字节的摘要。摘要一致后才转正文件并返回 <code>Completed</code>。摘要不匹配返回 <code>ChecksumMismatch</code> 并清理临时文件。旧发布未提供摘要时依然可以下载和发起安装。APK 签名兼容性仍由 Android 在安装时检查。</p>
   <p class="refs"><a href="../../../updater-server/docs/update-api.html">服务端更新协议</a> · <a href="../../updater/src/commonMain/kotlin/top/ntutn/updater/UpdateProtocol.kt">响应解析</a> · <a href="../../updater/src/commonMain/kotlin/top/ntutn/updater/HttpUpdateDownloader.kt">下载完成流程</a></p>
 
-  <h3>授权读取并交接</h3>
+  <h3>API 24–30：授权读取并交接</h3>
   <ul>
     <li>Android AAR 自带专用 FileProvider 子类和路径资源。authority 为 <code>${applicationId}.kmp-updater.install</code>，<code>exported=false</code>、<code>grantUriPermissions=true</code>，只映射 <code>filesDir/kmp-updater/</code>。KMP Android library 启用 <code>androidResources</code>，AndroidX Core 依赖放在 <code>androidMain</code>。</li>
     <li>用 <code>setDataAndType</code> 设置 <code>content://</code> URI 和 <code>application/vnd.android.package-archive</code>，通过 <code>ACTION_VIEW</code> 与 <code>FLAG_GRANT_READ_URI_PERMISSION</code> 授予该 URI 的临时读取权限。从当前 Activity 直接调用 <code>startActivity</code> 并捕获 <code>ActivityNotFoundException</code> 和 <code>SecurityException</code>。由 Android 选择 APK handler，支持不同厂商的安装器，也避开 Android 11 起对预先查询匹配应用的限制。</li>
@@ -197,7 +221,13 @@ public enum class AndroidInstallSettingsResult {
     <li>启动明确失败时可恢复该任务之前的保护期限。无法确认请求是否已经发出时保留期限。关闭弹窗、切换前后台或销毁控制器均不立即删除该文件或主动撤销 URI 权限。过期文件沿用下次下载器初始化时的惰性清理。</li>
   </ul>
   <p class="refs"><a href="https://developer.android.com/reference/androidx/core/content/FileProvider">FileProvider</a> · <a href="https://developer.android.com/reference/tools/gradle-api/9.2/com/android/build/api/dsl/KotlinMultiplatformAndroidLibraryExtension#androidResources()">KMP Android 资源</a> · <a href="https://developer.android.com/training/package-visibility/use-cases#start-activity">Activity 启动和包可见性</a> · <a href="https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/packages/PackageInstaller/AndroidManifest.xml">AOSP 安装器 Intent 声明</a></p>
-  <p class="callout">首版使用 APK Intent 交接。若后续需要系统安装状态或 split APK，再评估 <code>PackageInstaller.Session</code> 的写入、提交和结果回传。 <a href="https://developer.android.com/reference/android/content/pm/PackageInstaller.Session">PackageInstaller.Session</a></p>
+  <p class="callout">API 31+ 使用完整单 APK 的 <code>PackageInstaller.Session</code>：复制、fsync 后提交，设置 <code>USER_ACTION_NOT_REQUIRED</code>。宿主可声明 <code>UPDATE_PACKAGES_WITHOUT_USER_ACTION</code> 请求免确认。原 APK 不需要额外保护；准备失败或取消时放弃未提交 Session。 <a href="https://developer.android.com/reference/android/content/pm/PackageInstaller.Session">PackageInstaller.Session</a></p>
+  <h3>API 31+：结果与进程恢复</h3>
+  <p>通过显式、可变的 PendingIntent 向私有 Receiver 投递结果，以应用私有存储记录最近的 sessionId、目标版本、状态及系统状态码。Receiver 使用 goAsync 在后台完成落盘。Dispatched 只代表提交。getAndroidUpdateInstallStatus 是只读快照，在 IO 上调用以核对实际已安装版本，恢复进程替换时丢失的成功回调；已消失或准备阶段被中断的 Session 判为失败，但读取不会放弃 Session。准备在复制前落盘，重试提交时在互斥锁下回收旧 Session。</p>
+  <p>STATUS_PENDING_USER_ACTION 保存系统确认 Intent 到内存，前台用户通过挂起函数 continueAndroidUpdateInstall 打开。进程重建后尝试重新 commit 原 Session 获取新的确认 Intent，避免序列化系统 Parcelable 或后台启动 Activity。恢复期间转为 Installing，异常时放弃旧 Session 并报告失败，避免反复点击形成死循环。若无后续回调，用户可通过 cancelAndroidUpdateInstall 显式取消；系统拒绝取消时保留待处理状态，不凭固定超时取消正常安装。</p>
+  <p>observeAndroidUpdateInstallStatus 在 IO 上处理状态观察，仅对待处理 Session 轮询；终态或无记录时等待 SDK 事件。宿主回到前台重新收集。关闭成功或失败提示时使用 acknowledgeAndroidUpdateInstallStatus 持久化确认，保留版本核对所需数据；只确认相同 Session 和当前终态，失败后恢复成功仍会显示。旧回调不得把终态重新变成待确认。</p>
+  <p>AndroidUpdateHost 独立于下载状态恢复安装反馈；弹窗互斥显示但不会卸载安装准备的组合与协程。关闭待处理提示后可从下载完成页查看状态；失败或取消后允许重新安装，无需先切换前后台。</p>
+  <p>免确认是请求，仍受系统、目标 SDK、宿主权限与更新归属等条件约束。详见 <a href="https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int)">官方免确认条件</a>。不支持 split APK。</p>
 </section>
 
 <section id="compose">
@@ -234,10 +264,11 @@ AndroidUpdateHost(
       <tr><td>覆盖结果</td><td>确认后由宿主进程外通过 adb 或设备设置核对较高已装版本，重开后读取实际版本并确认示例应用数据仍保留。签名不兼容时系统拒绝，已装版本保持原值。</td></tr>
       <tr><td>拒绝非法输入</td><td>覆盖外部路径、符号链接、临时文件、文件消失或大小变化、损坏 APK、另一 applicationId、同版本与低版本。所有预检拒绝均不授予文件 URI。</td></tr>
       <tr><td>异常与保留</td><td>覆盖无安装处理程序、Manifest 未声明权限、Activity 销毁、连续点击、离开前台和设置页返回。模拟极短下载保留期，验证交接文件在保护期内避开清理和显式删除，重建进程后保护仍生效，过期后可清理。</td></tr>
+      <tr><td>Session 恢复与提示</td><td>覆盖终态关闭后冷启动 / 旋转不重复提示、失败后实际版本恢复成功、未知持久化枚举值、准备时进程退出、确认 Intent 丢失、重新提交异常、无回调时显式取消、取消后重试、取消与成功回调竞争、空记录 / 终态停止轮询。确认弹窗出现不取消准备任务。</td></tr>
       <tr><td>发布制品与兼容</td><td>从本地 Maven 发布制品构建独立 Android 消费方，核对 AAR 的 provider、路径 XML、依赖和按 applicationId 生成的 authority。核对安装权限来自启用安装的宿主 Manifest。跑原有下载、Compose 与 JVM 回归验证。</td></tr>
     </tbody>
   </table></div>
-  <p class="callout">本地联调在 Android 7.0（API 24）与 Android 15（API 35）模拟器从 versionCode 5 覆盖升级到 6，重新读取已装版本并确认应用数据保留。API 35 另外验证未授权返回、授权后重试和取消安装后复用原 APK。</p>
+  <p class="callout">旧 APK Intent 路径的历史联调在 Android 7.0（API 24）与 Android 15（API 35）模拟器从 versionCode 5 覆盖升级到 6，重新读取已装版本并确认应用数据保留。API 35 另外验证未授权返回、授权后重试和取消安装后复用原 APK。Session 路径另于 2026-12-03 在 NX888J、Android 16（API 36）真机验证：同签名 versionCode 6 → 7 免确认更新、应用数据保留；不声明免确认权限时的系统确认回退、待确认进程重建与原 Session 重新提交、系统取消与 SDK 显式取消后重试；异签名返回系统状态码 5 且旧版本保留；成功回调未落盘时按已装版本恢复结果，以及终态关闭后重启 / 旋转不重复提示。下载设备用例 5 项通过。这不代表其他 OEM / API 已验证；准备中进程退出、确认恢复异常和取消 / 成功竞争等故障路径仍需进一步设备覆盖。</p>
   <p class="refs"><a href="../../scripts/server-fixture/SdkFixture.kt">现有合成下载 fixture</a> · <a href="../../sample-android/src/androidTest/kotlin/top/ntutn/updater/sample/DownloadDeviceTest.kt">现有 Android 下载用例</a> · <a href="../../.github/workflows/gradle.yml">发布制品消费验证</a></p>
 </section>
 </main>

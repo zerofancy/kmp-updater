@@ -19,7 +19,7 @@ import top.ntutn.updater.AndroidInstallResult.Failed
 import java.io.IOException
 
 public sealed interface AndroidInstallResult {
-    /** Android accepted the activity launch. The user and platform still decide whether to install. */
+    /** Android accepted the request, not necessarily the installation. Read session status on API 31+. */
     public data object Dispatched : AndroidInstallResult
     public data object PermissionRequired : AndroidInstallResult
     public data class Failed(public val reason: AndroidInstallError) : AndroidInstallResult
@@ -27,7 +27,7 @@ public sealed interface AndroidInstallResult {
 
 public enum class AndroidInstallError {
     UnsupportedFile, FileUnavailable, InvalidApk, PackageMismatch, NotNewer, PermissionNotDeclared,
-    ActivityUnavailable, ProviderUnavailable, InstallerUnavailable, LaunchDenied, Busy,
+    ActivityUnavailable, ProviderUnavailable, InstallerUnavailable, LaunchDenied, Busy, ConfirmationUnavailable,
 }
 
 public enum class AndroidInstallSettingsResult {
@@ -35,7 +35,7 @@ public enum class AndroidInstallSettingsResult {
 }
 
 /**
- * Hands a completed Android SDK download to the device's APK handler. Call from a user action in
+ * Installs a completed Android SDK download using a Session on API 31+, or the APK handler below. Call from a user action in
  * the foreground and cancel the preparation when that UI becomes inactive. Does not retain the Activity.
  */
 public suspend fun requestAndroidUpdateInstall(activity: Activity, file: DownloadedFile): AndroidInstallResult {
@@ -93,6 +93,10 @@ private suspend fun prepareAndDispatch(activity: Activity, handoff: ApkHandoff):
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         if (!installed.declaresInstallPermission()) return Failed(AndroidInstallError.PermissionNotDeclared)
         if (!manager.canRequestPackageInstalls()) return AndroidInstallResult.PermissionRequired
+    }
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        return submitAndroidInstallSession(activity, handoff.apk, candidate.versionCodeForInstall())
     }
 
     val uri = try {

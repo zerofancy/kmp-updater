@@ -6,8 +6,8 @@
 
 ## 模块与依赖
 
-- `updater` / `com.github.zerofancy.kmp-updater:kmp-updater:v0.3.0`：提供更新检测、流式下载、文件校验及 Android 安装 API。
-- `updater-compose` / `com.github.zerofancy.kmp-updater:kmp-updater-compose:v0.3.0`：可选 Material 3 提示与状态控制器，传递依赖核心。
+- `updater` / `com.github.zerofancy.kmp-updater:kmp-updater:v0.4.0`：提供更新检测、流式下载、文件校验及 Android 安装 API。
+- `updater-compose` / `com.github.zerofancy.kmp-updater:kmp-updater-compose:v0.4.0`：可选 Material 3 提示与状态控制器，传递依赖核心。
 - `sample-shared`、`sample-android`、`sample-desktop`：可配置的 Android / 桌面示例。
 
 在宿主的 `settings.gradle.kts` 添加 JitPack 仓库：
@@ -25,9 +25,9 @@ dependencyResolutionManagement {
 ```
 
 JitPack 版本包含标签的 `v` 前缀，使用上述各库坐标以保留 KMP 平台变体。
-也可从源码执行 `publishToMavenLocal`，以 `io.github.zerofancy:kmp-updater[-compose]:0.3.0`
+也可从源码执行 `publishToMavenLocal`，以 `io.github.zerofancy:kmp-updater[-compose]:0.4.0`
 坐标配合 `mavenLocal()` 消费。[GitHub Releases](https://github.com/zerofancy/kmp-updater/releases)
-另保留 0.2.1 的离线 Maven 仓库 ZIP，解压后可添加 `maven { url = uri("/path/to/kmp-updater-0.2.1-maven") }`。
+同时提供 0.4.0 的离线 Maven 仓库 ZIP，解压后可添加 `maven { url = uri("/path/to/kmp-updater-0.4.0-maven") }`。
 源码构建需要 JDK 21、Android SDK 37；
 库 JVM 字节码目标为 11，桌面示例使用 JDK 21 打包。Compose Multiplatform 1.12.1、Material 3 1.9.0、
 Kotlin 2.4.20 为本版验证基线，版本集中在 `gradle/libs.versions.toml`。
@@ -36,7 +36,7 @@ Kotlin 2.4.20 为本版验证基线，版本集中在 `gradle/libs.versions.toml
 
 ```kotlin
 commonMain.dependencies {
-    implementation("com.github.zerofancy.kmp-updater:kmp-updater-compose:v0.3.0")
+    implementation("com.github.zerofancy.kmp-updater:kmp-updater-compose:v0.4.0")
     // 无默认 UI 时只引用 kmp-updater。
 }
 ```
@@ -167,7 +167,7 @@ HTML / JSON 下载页面会失败并保留浏览器回退。
 `UpdateRelease.checksum` 携带服务端声明的 SHA-256 或 SHA-512 摘要。
 下载器边写盘边计算摘要，匹配后才会发布完成文件。摘要不符返回 `DownloadErrorKind.ChecksumMismatch`，
 清理临时文件。旧发布没有 checksum 时继续下载；声明不完整、格式无效或算法不支持时，
-查询返回 `UpdateErrorKind.InvalidResponse`。Android 在安装时还会检查 APK 签名兼容性。
+查询返回 `UpdateErrorKind.InvalidResponse`。Android 系统在安装时还会检查 APK 签名兼容性。
 
 每个下载器只运行一个下载，直接并发调用返回 Busy。取消 / 失败清理临时文件，完成文件不会随
 关闭弹窗删除。`delete(file)` 只接受该下载器创建的文件；下次初始化清理残留临时文件和超过
@@ -181,10 +181,12 @@ HTML / JSON 下载页面会失败并保留浏览器回退。
 ## Android APK 安装
 
 宿主可以把下载器交付的、同应用 ID 且版本更高的完整单 APK 交给 Android。
-启用安装的宿主在 Android Manifest 中声明权限，SDK 会合并用于分享单个 APK 的私有 FileProvider。
+启用安装的宿主在 Android Manifest 中声明权限，SDK 会合并私有 FileProvider 和安装结果 Receiver。
 
 ```xml
 <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+<!-- Android 12+ 免确认更新的条件之一，并非静默安装开关；仍由系统判定。 -->
+<uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 ```
 
 Compose 宿主在 Android 源集使用 `AndroidUpdateHost`。保持入口在组合中，通过 Activity 的
@@ -205,9 +207,34 @@ AndroidUpdateHost(
 在用户点击设置按钮后从主线程调用 `openAndroidInstallPermissionSettings(activity)`。
 返回前台后让用户再次点击安装，SDK 会重新读取授权。API 24–25 由系统处理全局未知来源设置。
 
-`AndroidInstallResult.Dispatched` 表示设备接受了 Activity 启动请求。用户在 Android 界面确认，
-实际安装版本可在应用再次启动时读取。SDK 在交接后保护原 APK 24 小时，期间下载器会拒绝删除，
-避免系统异步读取时文件消失。[Android 安装 spec](docs/specs/android-apk-install.html)。
+`AndroidInstallResult.Dispatched` 仅表示请求已提交，不代表安装成功。
+Android 12（API 31）及以上把完整 APK 写入 `PackageInstaller.Session` 并请求免确认自更新；
+是否免确认由系统决定，需满足权限、目标 SDK 等
+[Android 官方条件](https://developer.android.com/reference/android/content/pm/PackageInstaller.SessionParams#setRequireUserAction(int))。
+不满足条件时仍会要求系统确认。包名、版本预检保留，签名最终由 Android 校验。
+
+`AndroidUpdateHost` 在前台显示持久化的安装状态；需要确认时点击「继续安装」打开系统界面，
+失败或取消后可重试。关闭成功 / 失败提示会持久化确认，重启或旋转后不会重复弹出同一结果；
+失败后来恢复为成功时仍会提示新结果。关闭待处理提示后，可从下载完成页点击「查看安装状态」重新打开。
+等待系统结果时提供「取消安装」，用于退出卡住的 Session，而不是用固定超时误判仍在进行的安装。
+后台只保存状态，不主动启动界面。应保持 Host 挂载，以便重启后恢复结果。
+
+只用核心库的宿主在前台收集 `observeAndroidUpdateInstallStatus(context)`；它在 IO 上读取状态，
+仅在待处理时轮询，终态 / 无记录时等待 SDK 状态变化，返回前台后重新收集以核对系统状态。
+也可在 IO 线程调用只读的 `getAndroidUpdateInstallStatus(context)`；该函数不会放弃 Session 或写盘。
+在 `UserActionRequired` / `Confirming` 时从前台用户操作调用挂起函数 `continueAndroidUpdateInstall(activity)`。
+进程重建后首次继续操作会尝试重新提交原 Session 以重新获得系统确认 Intent；观察到待确认后再次继续。
+恢复失败会放弃旧 Session 并报告失败，允许重新发起安装；若系统没有回调，可调用挂起函数
+`cancelAndroidUpdateInstall(context, sessionId)` 显式取消。若 Android 拒绝取消，则保留待处理状态，避免并发安装。
+关闭终态提示时调用挂起函数 `acknowledgeAndroidUpdateInstallStatus(context, status)`；
+它只确认对应 Session 的当前终态，不会隐藏新 Session 或后续恢复的成功结果。
+状态含 `sessionId`、目标 `versionCode`、`acknowledged` 和可空的 `platformStatus`，后者保留 Android 的状态码。
+成功回调丢失时，通过实际已安装版本恢复成功状态。每次仅允许一个 SDK 安装 Session；所有入口应在同一进程使用。
+
+Android 12 以下仍用 APK Intent，用户在系统界面确认；此路径不提供 Session 结果，
+交接后保护原 APK 24 小时，避免系统异步读取时文件消失。
+Session 路径在提交前已复制 APK，不需要额外保护原文件；准备失败或取消会放弃未提交的 Session。
+[Android 安装 spec](docs/specs/android-apk-install.html)。
 
 ## 网络、URL 与生命周期
 
@@ -275,15 +302,15 @@ fixture 用 Gradle init 脚本添加临时构建源，不修改服务端源码�
 apk_dir="$(mktemp -d)"
 ./gradlew :sample-android:assembleDebug
 cp sample-android/build/outputs/apk/debug/sample-android-debug.apk "$apk_dir/base.apk"
-./gradlew -PsampleVersionCode=7 :sample-android:assembleDebug
+./gradlew -PsampleVersionCode=8 :sample-android:assembleDebug
 cp sample-android/build/outputs/apk/debug/sample-android-debug.apk "$apk_dir/update.apk"
-KMP_UPDATER_FIXTURE_APK="$apk_dir/update.apk" KMP_UPDATER_FIXTURE_APK_VERSION_CODE=7 \
+KMP_UPDATER_FIXTURE_APK="$apk_dir/update.apk" KMP_UPDATER_FIXTURE_APK_VERSION_CODE=8 \
   ./scripts/run-server-fixture.sh /path/to/updater-server
 ```
 
 fixture 运行后，在测试设备上先安装 `base.apk`，再运行 `adb reverse tcp:18082 tcp:18082`，
 用下面的命令启动示例。点击「应用配置」「检查更新」「下载更新」「安装更新」，按 Android
-提示授权并确认。重新启动后检查已装 `versionCode` 为 7。
+提示授权并确认。重新启动后检查已装 `versionCode` 为 8。
 
 ```bash
 adb shell am start -n top.ntutn.updater.sample/.MainActivity \
@@ -296,7 +323,7 @@ adb shell dumpsys package top.ntutn.updater.sample
 
 ## 发布
 
-库通过 [JitPack](https://jitpack.io/#zerofancy/kmp-updater/v0.3.0) 分发，未发布 Maven Central。
+库通过 [JitPack](https://jitpack.io/#zerofancy/kmp-updater/v0.4.0) 分发，未发布 Maven Central。
 `jitpack.yml` 配置 JDK 21、安装 Android SDK 37，只发布两个库的六个 Android / JVM / KMP 模块。
 JitPack 构建会设置 POM 与 Gradle Module Metadata 的平台引用和传递依赖，并额外提供无分类名的
 源码 ZIP，避开服务端改写源码 JAR 链接的问题；标准源码 JAR 也会保留。普通源码构建仍使用
@@ -307,11 +334,11 @@ JitPack 构建会设置 POM 与 Gradle Module Metadata 的平台引用和传递�
 
 ```bash
 ./gradlew :updater:publishToMavenLocal :updater-compose:publishToMavenLocal
-python3 scripts/package-maven-release.py 0.3.0
+python3 scripts/package-maven-release.py 0.4.0
 ```
 
 打包脚本会检查模块元数据、同版本依赖与共享下载源码，产物为
-`build/releases/kmp-updater-0.3.0-maven.zip` 和对应 `.zip.sha256`。
+`build/releases/kmp-updater-0.4.0-maven.zip` 和对应 `.zip.sha256`。
 用解压目录单独验证消费者后，将上述两个文件附到对应 GitHub Release。
 
 ## 来源与许可证

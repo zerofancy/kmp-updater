@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <application>
+        <receiver android:name="top.ntutn.updater.UpdateInstallReceiver" android:exported="false" />
         <provider
             android:name="top.ntutn.updater.UpdateApkFileProvider"
             android:authorities="${applicationId}.kmp-updater.install"
