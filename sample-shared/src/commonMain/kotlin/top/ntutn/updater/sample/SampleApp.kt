@@ -22,13 +22,14 @@ fun SampleApp(
     completedAction: CompletedDownloadAction? = null,
     initialSoftware: String = "sdk-demo",
     initialVersionCode: Long = 1,
+    initialPackageType: String = if (target.os == UpdateOs.Android) "apk" else "appimage",
     updateHost: (@Composable (UpdateController, Boolean) -> Unit)? = null,
 ) {
     val focusManager = LocalFocusManager.current
     var server by remember { mutableStateOf(baseUrl) }
     var software by remember { mutableStateOf(initialSoftware) }
     var code by remember { mutableStateOf(initialVersionCode.toString()) }
-    var packageType by remember { mutableStateOf(if (target.os == UpdateOs.Android) "apk" else "appimage") }
+    var packageType by remember { mutableStateOf(initialPackageType) }
     var activeConfig by remember { mutableStateOf<UpdaterConfig?>(null) }
     var formError by remember { mutableStateOf<String?>(null) }
     var simulateBrowserFailure by remember { mutableStateOf(false) }

@@ -21,9 +21,9 @@ import java.security.MessageDigest
 private const val origin = "http://127.0.0.1:18082"
 private val payload = ByteArray(1024 * 1024) { (it % 251).toByte() }
 
-private data class ApkFixture(val file: File, val update: SoftwarePackage)
+private data class PackageFixture(val file: File, val update: SoftwarePackage)
 
-private fun prepareApkFixture(directory: Path): ApkFixture? {
+private fun prepareApkFixture(directory: Path): PackageFixture? {
     val path = System.getenv("KMP_UPDATER_FIXTURE_APK")
     val version = System.getenv("KMP_UPDATER_FIXTURE_APK_VERSION_CODE")
     if (path == null && version == null) return null
@@ -36,16 +36,7 @@ private fun prepareApkFixture(directory: Path): ApkFixture? {
     }
     // Keep a stable snapshot if a later sample build overwrites the supplied artifact.
     val apk = source.copyTo(directory.resolve("sample-update.apk").toFile())
-    val digest = MessageDigest.getInstance("SHA-512")
-    apk.inputStream().use { input ->
-        val buffer = ByteArray(64 * 1024)
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            digest.update(buffer, 0, read)
-        }
-    }
-    return ApkFixture(apk, SoftwarePackage(
+    return PackageFixture(apk, SoftwarePackage(
         name = "Android 安装包",
         targets = Arch.entries.map { PlatformTarget(OS.Android, it) }.toSet(),
         downloadUrl = "$origin/download/sample-update.apk",
@@ -54,15 +45,54 @@ private fun prepareApkFixture(directory: Path): ApkFixture? {
         versionName = "APK $code",
         packageType = "apk",
         checksumAlgorithm = "sha512",
-        checksumValue = digest.digest().toHexString(),
+        checksumValue = sha512Hex(apk),
     ))
 }
 
-/** The default packages are synthetic. A supplied sample APK also enables the sdk-apk sequence. */
+private fun prepareDebFixture(directory: Path): PackageFixture? {
+    val path = System.getenv("KMP_UPDATER_FIXTURE_DEB")
+    val version = System.getenv("KMP_UPDATER_FIXTURE_DEB_VERSION_CODE")
+    if (path == null && version == null) return null
+    val code = requireNotNull(version?.toLongOrNull()?.takeIf { it > 0 }) {
+        "Set KMP_UPDATER_FIXTURE_DEB_VERSION_CODE to the DEB's versionCode"
+    }
+    val source = File(requireNotNull(path) { "Set KMP_UPDATER_FIXTURE_DEB to the DEB path" })
+    require(source.isFile && source.extension == "deb" && source.length() > 0) {
+        "KMP_UPDATER_FIXTURE_DEB must point to a nonempty .deb file"
+    }
+    val deb = source.copyTo(directory.resolve("sample-update.deb").toFile())
+    return PackageFixture(deb, SoftwarePackage(
+        name = "Linux DEB 安装包",
+        targets = Arch.entries.map { PlatformTarget(OS.Linux, it) }.toSet(),
+        downloadUrl = "$origin/download/sample-update.deb",
+        packageSize = deb.length(),
+        versionCode = code,
+        versionName = "DEB $code",
+        packageType = "deb",
+        checksumAlgorithm = "sha512",
+        checksumValue = sha512Hex(deb),
+    ))
+}
+
+private fun sha512Hex(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-512")
+    file.inputStream().use { input ->
+        val buffer = ByteArray(64 * 1024)
+        while (true) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            digest.update(buffer, 0, read)
+        }
+    }
+    return digest.digest().toHexString()
+}
+
+/** The default packages are synthetic. Supplied APK/DEB artifacts enable sdk-apk / sdk-deb sequences. */
 fun main() {
     val directory = Files.createTempDirectory("kmp-updater-server-fixture-")
     val db = directory.resolve("fixture.db")
     val apkFixture = prepareApkFixture(directory)
+    val debFixture = prepareDebFixture(directory)
     runBlocking {
         DatabaseStore(db).use { store ->
             val repo = PublishingRepository(store)
@@ -89,6 +119,11 @@ fun main() {
                 repo.save(DistributionDraft(id, "Android APK 安装联调", listOf(apkFixture.update),
                     descriptionPlainText = "验证下载摘要与 Android 覆盖安装"))
             }
+            if (debFixture != null) {
+                val id = repo.saveSoftware(Software("sdk-deb", "KMP Updater DEB 安装示例"))
+                repo.save(DistributionDraft(id, "Linux DEB 安装联调", listOf(debFixture.update),
+                    descriptionPlainText = "验证下载摘要与 Linux DEB 覆盖安装"))
+            }
         }
     }
     println("SDK_FIXTURE_DB=$db")
@@ -99,6 +134,12 @@ fun main() {
                 get("/download/sample-update.apk") {
                     call.response.header(HttpHeaders.CacheControl, "no-store")
                     call.respondFile(apkFixture.file)
+                }
+            }
+            if (debFixture != null) {
+                get("/download/sample-update.deb") {
+                    call.response.header(HttpHeaders.CacheControl, "no-store")
+                    call.respondFile(debFixture.file)
                 }
             }
             get("/download") {

@@ -26,8 +26,8 @@ internal fun createHttpUpdateDownloader(
     install(HttpTimeout)
 }, client == null)
 
-private class HttpUpdateDownloader(
-    private val store: DownloadFileStore,
+internal class HttpUpdateDownloader(
+    internal val store: DownloadFileStore,
     private val options: DownloadOptions,
     private val client: HttpClient,
     private val ownsClient: Boolean,

@@ -15,8 +15,8 @@ android {
         applicationId = "top.ntutn.updater.sample"
         minSdk = 24
         targetSdk = 37
-        versionCode = sampleVersionCode.getOrElse(7)
-        versionName = "0.4.0"
+        versionCode = sampleVersionCode.getOrElse(8)
+        versionName = "0.5.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { compose = true; buildConfig = true }
@@ -28,7 +28,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.junit)
     implementation(project(":sample-shared"))
     if (providers.gradleProperty("usePublishedUpdater").orNull == "true") {
-        implementation("io.github.zerofancy:kmp-updater:0.4.0")
+        implementation("io.github.zerofancy:kmp-updater:0.5.0")
     } else implementation(project(":updater"))
     implementation(libs.activity.compose)
     implementation(libs.kotlinx.coroutines.android)

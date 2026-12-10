@@ -41,6 +41,8 @@ internal class DownloadCompletion(
     val enabled: Boolean,
     val onClick: () -> Unit,
     val details: (@Composable () -> Unit)? = null,
+    val dismissible: Boolean = true,
+    val dismissLabel: String? = null,
     val onDismiss: (() -> Unit)? = null,
 )
 
@@ -57,6 +59,7 @@ internal fun DownloadDialog(
         download is UpdateDownloadState.Cancelling
     val completed = download as? UpdateDownloadState.Completed
     val failure = download as? UpdateDownloadState.Failed
+    val locked = active || (completed != null && completion?.dismissible == false)
     var now by remember(failure) { mutableStateOf(Clock.System.now()) }
     val retryAt = failure?.error?.retryAt
     LaunchedEffect(retryAt) {
@@ -66,6 +69,7 @@ internal fun DownloadDialog(
     val dismiss = {
         when {
             active -> controller.cancelDownload()
+            completed != null && completion?.dismissible == false -> Unit
             completed != null && completion?.onDismiss != null -> completion.onDismiss.invoke()
             else -> controller.dismiss()
         }
@@ -75,7 +79,7 @@ internal fun DownloadDialog(
             if (it.key == Key.Escape && it.type == KeyEventType.KeyUp) { dismiss(); true } else false
         },
         onDismissRequest = dismiss,
-        properties = DialogProperties(dismissOnClickOutside = !active),
+        properties = DialogProperties(dismissOnClickOutside = !locked),
         title = {
             Text(when (download) {
                 is UpdateDownloadState.Downloading -> downloads.downloading
@@ -145,13 +149,17 @@ internal fun DownloadDialog(
                 }
             }
         },
-        dismissButton = if (active || (completed != null && completion == null)) null else ({
+        dismissButton = if (active || (completed != null && (completion == null || !completion.dismissible))) null else ({
             Column(horizontalAlignment = androidx.compose.ui.Alignment.End) {
                 if (completed == null) TextButton(onClick = controller::openDownload, enabled = !available.opening) {
                     Text(if (available.opening) strings.opening else downloads.browserDownload)
                 }
                 TextButton(onClick = dismiss) {
-                    Text(if (completed != null) downloads.done else if (failure != null) strings.close else strings.later)
+                    Text(
+                        if (completed != null) completion?.dismissLabel ?: downloads.done
+                        else if (failure != null) strings.close
+                        else strings.later,
+                    )
                 }
             }
         }),

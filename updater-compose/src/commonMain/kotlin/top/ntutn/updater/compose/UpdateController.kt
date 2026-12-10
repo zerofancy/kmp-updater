@@ -27,7 +27,7 @@ public class UpdateController private constructor(
     private val checker: UpdateChecker,
     private val browserOpener: BrowserOpener,
     private val scope: CoroutineScope,
-    private val downloader: UpdateDownloader?,
+    internal val downloader: UpdateDownloader?,
 ) {
     public constructor(checker: UpdateChecker, browserOpener: BrowserOpener, scope: CoroutineScope) :
         this(checker, browserOpener, scope, null)

@@ -12,6 +12,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.*
 import top.ntutn.updater.*
 import top.ntutn.updater.compose.CompletedDownloadAction
+import top.ntutn.updater.compose.DesktopUpdateHost
 
 fun main() = application {
     val target = (detectUpdateTarget() as? TargetDetection.Supported)?.target ?: error("Unsupported platform")
@@ -41,7 +42,27 @@ fun main() = application {
                 }
             }
         }
-        SampleApp(target, opener, System.getenv("UPDATER_SAMPLE_URL") ?: "https://zp.ntutn.top", foreground,
-            downloaderFactory, completedAction)
+        val initialSoftware = System.getenv("UPDATER_SAMPLE_SOFTWARE") ?: "sdk-demo"
+        val initialVersionCode = System.getenv("UPDATER_SAMPLE_VERSION_CODE")?.toLongOrNull()?.takeIf { it > 0 } ?: 1L
+        val initialPackageType = System.getenv("UPDATER_SAMPLE_PACKAGE_TYPE")
+            ?: if (target.os == UpdateOs.Linux) "deb" else "appimage"
+        SampleApp(
+            target = target,
+            browserOpener = opener,
+            baseUrl = System.getenv("UPDATER_SAMPLE_URL") ?: "https://zp.ntutn.top",
+            foreground = foreground,
+            downloaderFactory = downloaderFactory,
+            completedAction = completedAction,
+            initialSoftware = initialSoftware,
+            initialVersionCode = initialVersionCode,
+            initialPackageType = initialPackageType,
+            updateHost = { controller, isForeground ->
+                DesktopUpdateHost(
+                    controller = controller,
+                    foreground = isForeground,
+                    completedAction = completedAction,
+                )
+            },
+        )
     }
 }

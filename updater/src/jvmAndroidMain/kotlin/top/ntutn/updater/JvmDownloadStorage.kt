@@ -235,29 +235,58 @@ internal class JvmDownloadFileStore(
             val stored = file as? StoredFile ?: throw ApkHandoffFailure(ApkHandoffError.Unsupported)
             val store = stored.owner
             val expectedRoot = File(directory.parentFile?.canonicalFile, directory.name)
-            if (!store.allowApkHandoff || store.root != expectedRoot || expectedRoot != expectedRoot.canonicalFile ||
-                !stored.fileName.endsWith(".apk")
-            ) {
+            if (!store.allowApkHandoff || store.root != expectedRoot || expectedRoot != expectedRoot.canonicalFile) {
                 throw ApkHandoffFailure(ApkHandoffError.Unsupported)
             }
-            val task = stored.task
-            if (!task.exists()) throw ApkHandoffFailure(ApkHandoffError.Unavailable)
-            if (!store.isOwnedTaskDirectory(task)) throw ApkHandoffFailure(ApkHandoffError.Unsupported)
-            val lock = store.lockTask(task) ?: throw ApkHandoffFailure(ApkHandoffError.Busy)
-            lock.use {
-                val metadata = store.readMetadata(task) ?: throw ApkHandoffFailure(ApkHandoffError.Unavailable)
-                val apk = File(stored.localPath)
-                if (metadata.second == 0L || metadata.first != apk.name || apk.parentFile != task || apk != apk.canonicalFile) {
-                    throw ApkHandoffFailure(ApkHandoffError.Unsupported)
+            try {
+                store.withCompletedPackage(file, expectedExtension = ".apk") { handoff ->
+                    block(ApkHandoff(handoff.file, handoff.task))
                 }
-                if (!apk.isFile || !apk.canRead() || stored.sizeBytes <= 0 || apk.length() != stored.sizeBytes) {
-                    throw ApkHandoffFailure(ApkHandoffError.Unavailable)
-                }
-                block(ApkHandoff(apk, task))
+            } catch (failure: PackageHandoffFailure) {
+                throw ApkHandoffFailure(when (failure.reason) {
+                    PackageHandoffError.Unsupported -> ApkHandoffError.Unsupported
+                    PackageHandoffError.Unavailable -> ApkHandoffError.Unavailable
+                    PackageHandoffError.Busy -> ApkHandoffError.Busy
+                })
             }
         }
     }
+
+    /** Holds the completed file's task lock while [block] inspects or installs the package. */
+    internal suspend fun <T> withCompletedPackage(
+        file: DownloadedFile,
+        expectedExtension: String,
+        block: suspend (PackageHandoff) -> T,
+    ): T = withContext(Dispatchers.IO) {
+        val stored = file as? StoredFile ?: throw PackageHandoffFailure(PackageHandoffError.Unsupported)
+        if (stored.owner !== this@JvmDownloadFileStore || !initialized || root != root.canonicalFile ||
+            !stored.fileName.endsWith(expectedExtension)
+        ) {
+            throw PackageHandoffFailure(PackageHandoffError.Unsupported)
+        }
+        val task = stored.task
+        if (!task.exists()) throw PackageHandoffFailure(PackageHandoffError.Unavailable)
+        if (!isOwnedTaskDirectory(task)) throw PackageHandoffFailure(PackageHandoffError.Unsupported)
+        val lock = lockTask(task) ?: throw PackageHandoffFailure(PackageHandoffError.Busy)
+        lock.use {
+            val metadata = readMetadata(task) ?: throw PackageHandoffFailure(PackageHandoffError.Unavailable)
+            val payload = File(stored.localPath)
+            if (metadata.second == 0L || metadata.first != payload.name || payload.parentFile != task ||
+                payload != payload.canonicalFile
+            ) {
+                throw PackageHandoffFailure(PackageHandoffError.Unsupported)
+            }
+            if (!payload.isFile || !payload.canRead() || stored.sizeBytes <= 0 || payload.length() != stored.sizeBytes) {
+                throw PackageHandoffFailure(PackageHandoffError.Unavailable)
+            }
+            block(PackageHandoff(payload, task))
+        }
+    }
 }
+
+internal enum class PackageHandoffError { Unsupported, Unavailable, Busy }
+internal class PackageHandoffFailure(val reason: PackageHandoffError) : Exception()
+internal class PackageHandoff(val file: File, val task: File)
 
 internal enum class ApkHandoffError { Unsupported, Unavailable, Busy }
 internal class ApkHandoffFailure(val reason: ApkHandoffError) : Exception()

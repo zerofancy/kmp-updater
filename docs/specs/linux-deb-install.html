@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KMP Updater · Linux DEB 安装</title>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f2f5f3;
+  --paper: #fff;
+  --ink: #18352d;
+  --muted: #52675f;
+  --line: #d5e2db;
+  --accent: #12614d;
+  --soft: #eaf5ee;
+}
+* { box-sizing: border-box; }
+html { scroll-padding-top: 20px; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 16px/1.75 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 1080px; margin: auto; padding: 38px 24px 64px; }
+header {
+  padding: 34px 40px;
+  border-radius: 20px;
+  background: #173f33;
+  color: #fff;
+}
+header p { max-width: 760px; }
+header .meta { color: #cce0d6; }
+h1 { margin: 8px 0 14px; font-size: clamp(29px, 5vw, 44px); line-height: 1.22; }
+h2 { margin: 0 0 16px; font-size: clamp(21px, 3vw, 27px); line-height: 1.4; }
+h3 { margin: 24px 0 8px; font-size: 18px; }
+p { margin: 10px 0; }
+a { color: var(--accent); text-underline-offset: 3px; }
+a:focus-visible { outline: 2px solid #8e540f; outline-offset: 4px; }
+.meta, .refs { color: var(--muted); font-size: 14px; }
+nav { display: flex; flex-wrap: wrap; gap: 7px 22px; padding: 20px 4px; }
+nav a { font-size: 14px; }
+section {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  padding: 26px 30px;
+  margin: 0 0 18px;
+}
+.callout { margin: 16px 0; padding: 12px 16px; border-left: 4px solid var(--accent); background: var(--soft); }
+.flow { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; padding: 0; list-style: none; }
+.flow li { margin: 0; padding: 6px 13px; background: var(--soft); border-radius: 6px; }
+.flow li + li::before { content: "→"; margin-right: 10px; color: var(--accent); }
+ul, ol { padding-left: 25px; }
+li { margin: 7px 0; }
+code { padding: 2px 4px; border-radius: 4px; background: #edf2ef; overflow-wrap: anywhere; }
+code, pre { font-family: ui-monospace, Consolas, monospace; font-size: .91em; }
+pre { padding: 16px 19px; border-radius: 9px; background: #19372f; color: #e5f3ea; overflow: auto; }
+pre code { padding: 0; background: none; font-size: inherit; overflow-wrap: normal; }
+.table { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 15px; }
+th, td { padding: 10px 13px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+th { background: #eff5f1; }
+td:first-child { width: 26%; min-width: 112px; }
+@media (max-width: 600px) {
+  main { padding: 14px 10px 30px; }
+  header, section { padding: 19px 16px; }
+  th, td { padding: 9px; }
+}
+@media print {
+  body { background: white; }
+  main { max-width: none; padding: 0; }
+  header, pre { color: var(--ink); background: white; border: 1px solid var(--line); }
+  header .meta { color: var(--muted); }
+  nav { display: none; }
+  h2, h3 { break-after: avoid; }
+  tr { break-inside: avoid; }
+  pre { white-space: pre-wrap; }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <p class="meta">KMP Updater · v0.5.0 · 2026-12-11</p>
+  <h1>下载完成后，在 Linux 上安装 DEB 更新</h1>
+  <p>JVM 桌面宿主调用核心 API 或换用桌面 Compose 入口，即可将已下载的 <code>.deb</code> 交给系统 <code>pkexec</code> 与 <code>apt-get</code> 提权安装。当当前系统不支持或缺少安装环境时，自动回退为将安装包保存到用户下载目录；安装成功后由 SDK 提供默认退出旧进程的实现，宿主可按需覆盖。</p>
+</header>
+<nav aria-label="文档目录">
+  <a href="#scope">交付范围</a>
+  <a href="#flow">用户流程</a>
+  <a href="#api">公开 API</a>
+  <a href="#platform">Linux 实现</a>
+  <a href="#compose">Compose 接入</a>
+  <a href="#delivery">实施与验收</a>
+</nav>
+
+<section id="scope">
+  <h2>交付范围</h2>
+  <ul>
+    <li>面向 <strong>Debian / Ubuntu 及其衍生桌面发行版</strong>（具备 <code>dpkg-deb</code>、<code>dpkg</code>、<code>apt-get</code> 与 PolicyKit <code>pkexec</code>）。架构支持 <code>X86_64</code>（<code>amd64</code>）、<code>ARM64</code>（<code>arm64</code>）及 <code>all</code> 包。</li>
+    <li><code>updater</code> 的 JVM 变体提供 <code>.deb</code> 安装入口、回退保存机制和默认退出旧进程函数。<code>updater-compose</code> 新增 JVM 源集并提供可选的 <code>DesktopUpdateHost</code>，承载安装按钮、进行中状态、回退保存反馈、错误提示与安装后退出动作。</li>
+    <li><strong>不做包名与已装版本预检。</strong>SDK 仅校验文件归属、归档有效性与系统架构兼容性，不校验 <code>.deb</code> 的 <code>Package</code> 字段与当前进程归属，也不通过 <code>dpkg --compare-versions</code> 拦截未安装或版本号高低；版本新旧判断沿用 <code>UpdateChecker</code> 的服务端 <code>versionCode</code> 协议，安装时的包策略交由系统 <code>apt-get</code> 执行。</li>
+    <li><strong>环境不可用时自动回退。</strong>当不在 Linux 平台、缺少 Debian 安装工具，或缺少图形提权环境（无 <code>pkexec</code>、无图形会话或无 Polkit 认证代理）时，不报错终止，而是将 <code>.deb</code> 复制到用户下载目录并返回保存路径。</li>
+    <li><strong>不在应用内采集 root 密码</strong>，不绕过 PolicyKit 授权；不强制内置跨桌面拉起新进程逻辑，默认提供退出旧进程实现并允许宿主覆盖为保存状态、平滑退出或自重启。</li>
+  </ul>
+  <p class="refs">现有下载流程已经交付 <code>DownloadResult.Completed.file</code> 并完成声明的 SHA-256 / SHA-512 校验。 <a href="v0.2-in-app-download.html">应用内下载 spec</a> · <a href="android-apk-install.html">Android 安装 spec</a> · <a href="../../updater/src/jvmMain/kotlin/top/ntutn/updater/DesktopDownloader.kt">桌面下载器入口</a></p>
+</section>
+
+<section id="flow">
+  <h2>用户流程</h2>
+  <ol class="flow" aria-label="更新顺序">
+    <li>下载更新</li>
+    <li>点击「安装更新」</li>
+    <li>校验归档与环境</li>
+    <li>系统提权并安装</li>
+    <li>退出旧进程</li>
+  </ol>
+  <div class="table"><table>
+    <thead><tr><th scope="col">场景</th><th scope="col">用户看到的行为</th></tr></thead>
+    <tbody>
+      <tr><td>下载完成</td><td>保留版本、文件名、大小与本地路径。Linux <code>deb</code> 模式下主按钮为「安装更新」，次按钮为「完成」；重复点击合并。</td></tr>
+      <tr><td>正在准备与安装</td><td>显示不确定进度条和「正在安装更新…」，随后由系统弹出 PolicyKit 认证对话框。安装提交期间禁用外部点击与取消关闭，避免误操作。弹出系统认证框导致应用失焦时，安装任务保持运行不被取消。</td></tr>
+      <tr><td>用户取消系统认证</td><td>在 Polkit 对话框点击取消后，停留在下载完成页并提示「已取消安装认证，可重新点击安装更新」，原 <code>.deb</code> 直接复用。</td></tr>
+      <tr><td>安装成功</td><td>提示「更新已安装，请退出当前应用后重新启动」（展示实际安装的包名与版本）。主按钮为「退出应用」，点击调用 SDK 默认的退出旧进程实现（或宿主覆盖回调）；次按钮为「稍后退出」。</td></tr>
+      <tr><td>环境不可用（自动回退）</td><td>非 Linux、缺少 <code>dpkg-deb</code> / <code>apt-get</code> / <code>pkexec</code> 或无 Polkit 图形认证代理时，自动将安装包保存到用户下载目录，提示已保存及原因，展示可复制的新路径；主按钮提供「打开下载目录」，次按钮为「完成」。</td></tr>
+      <tr><td>文件无效或安装失败</td><td>文件丢失/篡改、<code>.deb</code> 损坏、架构不匹配、认证被拒绝、包管理器锁占用、<code>apt-get</code> 安装失败或回退保存失败时，保留下载状态并显示明确错误文案，允许重试或关闭。</td></tr>
+    </tbody>
+  </table></div>
+  <p class="callout"><strong>Linux 允许在应用运行中原地替换 <code>.deb</code> 文件。</strong><code>dpkg</code> 解包采用原子替换，当前 JVM 仍持有旧文件句柄，因此可以同步拿到确切的安装结果，无需像 Android 那样依赖跨进程恢复。但磁盘上的 JAR 与原生库已经更新，应尽快退出旧进程以避免运行期新旧资源混用。</p>
+</section>
+
+<section id="api">
+  <h2>公开 API</h2>
+  <h3>核心库 · JVM 专用</h3>
+  <pre><code>// top.ntutn.updater · jvmMain
+public data class LinuxDebInstallOptions(
+    /** 覆盖自动解析的用户下载目录；为 null 时按 XDG_DOWNLOAD_DIR → ~/Downloads 解析。 */
+    public val fallbackDownloadsDirectory: File? = null,
+)
+
+public suspend fun requestLinuxDebUpdateInstall(
+    downloader: UpdateDownloader,
+    file: DownloadedFile,
+    options: LinuxDebInstallOptions = LinuxDebInstallOptions(),
+): LinuxDebInstallResult
+
+public sealed interface LinuxDebInstallResult {
+    public data class Installed(
+        public val packageName: String,
+        public val installedVersion: String,
+    ) : LinuxDebInstallResult
+
+    public data object Cancelled : LinuxDebInstallResult
+
+    public data class SavedToDownloads(
+        public val savedPath: String,
+        public val fileName: String,
+        public val reason: LinuxDebFallbackReason,
+    ) : LinuxDebInstallResult
+
+    public data class Failed(
+        public val reason: LinuxDebInstallError,
+        public val exitCode: Int? = null,
+    ) : LinuxDebInstallResult
+}
+
+public enum class LinuxDebFallbackReason {
+    UnsupportedPlatform,
+    InstallerUnavailable,
+    ElevationUnavailable,
+}
+
+public enum class LinuxDebInstallError {
+    UnsupportedFile,
+    FileUnavailable,
+    InvalidDeb,
+    ArchitectureMismatch,
+    AuthorizationDenied,
+    PackageManagerBusy,
+    InstallFailed,
+    FallbackSaveFailed,
+    Busy,
+}
+
+/** SDK 默认的旧进程退出实现；调用 kotlin.system.exitProcess(0)，触发 JVM shutdown hooks。 */
+public fun exitLinuxDebOldProcess(): Nothing</code></pre>
+
+  <p><code>requestLinuxDebUpdateInstall</code> 接收与下载对应的 <code>UpdateDownloader</code> 实例，由 SDK 内部核对 <code>file</code> 的归属与托管目录，避免宿主传入错误目录或伪造文件句柄。全部磁盘与进程 IO 在 <code>Dispatchers.IO</code> 执行；自定义 UI 收到 <code>Installed</code> 后可直接调用 <code>exitLinuxDebOldProcess()</code> 或执行宿主自己的退出 / 重启逻辑。</p>
+
+  <div class="table"><table>
+    <thead><tr><th scope="col">LinuxDebFallbackReason</th><th scope="col">触发条件（自动复制安装包到下载目录）</th></tr></thead>
+    <tbody>
+      <tr><td><code>UnsupportedPlatform</code></td><td>当前运行环境不是 Linux。</td></tr>
+      <tr><td><code>InstallerUnavailable</code></td><td>系统中找不到 <code>dpkg-deb</code>、<code>dpkg</code>、<code>apt-get</code>，或非 root 进程下找不到 <code>pkexec</code>（例如非 Debian 系发行版或极简环境）。</td></tr>
+      <tr><td><code>ElevationUnavailable</code></td><td>非 root 进程处于无图形会话（<code>DISPLAY</code> 与 <code>WAYLAND_DISPLAY</code> 均为空），或 <code>pkexec</code> 因未运行 Polkit 认证代理无法弹窗。</td></tr>
+    </tbody>
+  </table></div>
+
+  <div class="table" style="margin-top: 16px;"><table>
+    <thead><tr><th scope="col">LinuxDebInstallError</th><th scope="col">判定条件</th></tr></thead>
+    <tbody>
+      <tr><td><code>UnsupportedFile</code><br><code>FileUnavailable</code></td><td>文件并非指定下载器产出的已完成 <code>.deb</code>，包含符号链接/路径异常，或文件已丢失、大小发生变化、无法读取。</td></tr>
+      <tr><td><code>InvalidDeb</code></td><td><code>dpkg-deb</code> 无法解析该文件，或缺少 <code>Package</code> / <code>Version</code> / <code>Architecture</code> 控制字段。</td></tr>
+      <tr><td><code>ArchitectureMismatch</code></td><td><code>.deb</code> 的 <code>Architecture</code> 既不是 <code>all</code>，也不在系统本机架构与已启用外部架构列表中。</td></tr>
+      <tr><td><code>AuthorizationDenied</code></td><td><code>pkexec</code> 返回未授权或认证失败（退出码 <code>127</code> 且非缺少认证代理）。</td></tr>
+      <tr><td><code>PackageManagerBusy</code></td><td><code>apt-get</code> / <code>dpkg</code> 锁被其他进程占用（如系统自动更新或终端 <code>apt</code> 正在运行）。</td></tr>
+      <tr><td><code>InstallFailed</code></td><td><code>apt-get install</code> 返回其他非零退出码（例如依赖无法满足、冲突、包脚本失败或系统拒绝降级）；保留 <code>exitCode</code>。</td></tr>
+      <tr><td><code>FallbackSaveFailed</code></td><td>触发环境回退后，创建下载目录或写入目标文件失败（如权限不足或磁盘空间不足）。</td></tr>
+      <tr><td><code>Busy</code></td><td>当前进程已有安装正在进行，或目标任务文件的任务锁正被占用。</td></tr>
+    </tbody>
+  </table></div>
+</section>
+
+<section id="platform">
+  <h2>Linux 实现</h2>
+
+  <h3>1. 泛化下载文件交接与互斥保护</h3>
+  <ol>
+    <li>将 <a href="../../updater/src/jvmAndroidMain/kotlin/top/ntutn/updater/JvmDownloadStorage.kt">JvmDownloadStorage.kt</a> 中的 <code>withCompletedApk</code> 泛化为支持指定后缀的完成包交接入口（例如 <code>withCompletedPackage(file, expectedExtension)</code>）。桌面下载器与 Android 下载器共用同一套任务目录校验：核对任务目录归属、已完成标记、<code>.deb</code> 后缀、无符号链接、规范路径和精确字节数。</li>
+    <li>进程级互斥锁保证同一时间只有一个 <code>.deb</code> 安装在运行，防止重复点击弹出多个 Polkit 认证窗并互相竞争 <code>dpkg</code> 锁。安装全流程持有任务锁，防止并发 <code>delete(file)</code> 或清理误删文件。</li>
+    <li>Android 原有的 APK 24 小时交接保护逻辑保持不变，不引入行为回退。</li>
+  </ol>
+
+  <h3>2. 环境探测与预检顺序</h3>
+  <ol>
+    <li><strong>文件交接与进程互斥优先。</strong>先确认待安装的 <code>DownloadedFile</code> 合法且可读；损坏或丢失的文件直接返回错误，不会进入回退保存。</li>
+    <li><strong>环境可用性判定。</strong>
+      <ul>
+        <li>非 Linux 系统 → 触发回退保存（<code>UnsupportedPlatform</code>）。</li>
+        <li>依次定位 <code>dpkg-deb</code>、<code>dpkg</code>、<code>apt-get</code>（优先标准路径 <code>/usr/bin/</code>，其次 <code>PATH</code>）；若当前进程非 root（<code>uid != 0</code>），同时定位 <code>pkexec</code> 与 <code>env</code>。任一缺失 → 触发回退保存（<code>InstallerUnavailable</code>）。</li>
+        <li>当前进程非 root 且 <code>DISPLAY</code> 与 <code>WAYLAND_DISPLAY</code> 均为空白 → 触发回退保存（<code>ElevationUnavailable</code>）。</li>
+      </ul>
+    </li>
+    <li><strong>归档与架构预检（普通用户权限）。</strong>
+      <ul>
+        <li>执行 <code>dpkg-deb --show --showformat='${Package}\n${Version}\n${Architecture}\n' -- &lt;canonicalDebPath&gt;</code>，超时 15 秒。验证三行均非空且符合基本格式，否则返回 <code>InvalidDeb</code>。</li>
+        <li>执行 <code>dpkg --print-architecture</code> 与 <code>dpkg --print-foreign-architectures</code> 获取受支持架构集合。仅当 <code>Architecture == "all"</code> 或命中集合时放行，否则返回 <code>ArchitectureMismatch</code>。</li>
+        <li><strong>不校验包名、不比较本机已装版本。</strong></li>
+      </ul>
+    </li>
+  </ol>
+
+  <h3>3. 提权安装与退出码分类</h3>
+  <pre><code>// 普通用户（非 root）执行的参数数组（严禁经由 sh -c 拼接）：
+/usr/bin/pkexec /usr/bin/env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get install -y \
+  --no-install-recommends \
+  -o Dpkg::Options::=--force-confdef \
+  -o Dpkg::Options::=--force-confold \
+  -- &lt;canonicalDebPath&gt;</code></pre>
+  <ul>
+    <li><strong>为什么使用 <code>apt-get install</code> 而非 <code>dpkg -i</code>：</strong>APT 1.1+（Debian 9+ / Ubuntu 16.04+）支持传入以 <code>/</code> 开头的本地 <code>.deb</code> 路径，能够自动解析并补齐缺失依赖；未传 <code>--allow-downgrades</code> 时沿用系统默认保护。当进程本身已是 root（如容器或特殊环境）时，跳过 <code>pkexec</code> 直接执行 <code>/usr/bin/env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get ...</code>。</li>
+    <li><strong>非交互与环境变量：</strong><code>pkexec</code> 默认清空环境变量，必须通过 <code>/usr/bin/env</code> 显式注入 <code>DEBIAN_FRONTEND=noninteractive</code>，并附加 <code>--force-confdef</code> / <code>--force-confold</code>，防止配置文件或 debconf 提示导致进程永久挂起。</li>
+    <li><strong>输出读取上限：</strong>后台线程丢弃 stdout 或仅缓冲有限 stderr（最多 64 KiB），避免管道缓冲区写满死锁或内存膨胀，且不将原始 stderr 暴露到公开错误对象。</li>
+    <li><strong>退出码与错误映射：</strong>
+      <ul>
+        <li><code>0</code> → 返回 <code>Installed(packageName, version)</code>。</li>
+        <li><code>126</code> → 用户关闭/取消了 Polkit 认证框，返回 <code>Cancelled</code>。</li>
+        <li><code>127</code> → 若 stderr 明确包含缺少认证代理的特征（如 <code>No authentication agent found</code>），回退保存到下载目录（<code>ElevationUnavailable</code>）；否则返回 <code>Failed(AuthorizationDenied, 127)</code>。</li>
+        <li>其他非零 → 若 stderr 包含 dpkg/apt 锁冲突特征（如 <code>Could not get lock</code>、<code>Unable to acquire the dpkg frontend lock</code>、<code>is locked by another process</code>），返回 <code>Failed(PackageManagerBusy, exitCode)</code>；其余返回 <code>Failed(InstallFailed, exitCode)</code>。</li>
+      </ul>
+    </li>
+    <li><strong>不可强杀保护：</strong>一旦拉起 <code>pkexec</code> / <code>apt-get</code>，严禁对其调用 <code>destroy()</code> 或 <code>destroyForcibly()</code>（普通用户无法杀 root 进程，强杀 <code>dpkg</code> 也会损坏系统包状态）。若调用方协程被取消，等待该进程退出（或在后台完成收尾后再释放进程互斥锁与任务锁）并传播 <code>CancellationException</code>。</li>
+    <li><strong>关于 <code>_apt</code> 沙箱读取告警：</strong>当 <code>.deb</code> 位于权限为 <code>0700</code> 的 <code>$HOME</code> 目录时，<code>apt-get</code> 可能输出一条 <code>_apt</code> 无法访问而退回 root 读取的 warning，但安装照常成功且退出码为 <code>0</code>，SDK 忽略该 warning。</li>
+  </ul>
+
+  <h3>4. 回退保存到下载目录</h3>
+  <ul>
+    <li><strong>目标目录解析顺序：</strong>
+      <ol>
+        <li>若 <code>options.fallbackDownloadsDirectory != null</code>，直接使用该目录。</li>
+        <li>在 Linux 上读取 <code>$XDG_CONFIG_HOME/user-dirs.dirs</code>（默认 <code>~/.config/user-dirs.dirs</code>）中的 <code>XDG_DOWNLOAD_DIR="..."</code>（展开 <code>$HOME</code> 占位符）。</li>
+        <li>若配置文件未给出有效路径，尝试调用 <code>xdg-user-dir DOWNLOAD</code>（限时 3 秒）。</li>
+        <li>最终回退到 <code>File(System.getProperty("user.home"), "Downloads")</code>（非 Linux 同样回退至此）。</li>
+      </ol>
+    </li>
+    <li><strong>安全拷贝与防覆盖：</strong>
+      <ul>
+        <li>目标文件名沿用已校验安全的 <code>file.fileName</code>；若同名文件已存在，依次生成 <code>&lt;stem&gt; (1).deb</code>、<code>&lt;stem&gt; (2).deb</code> …（上限 999），<strong>绝不覆盖用户下载目录中的已有文件</strong>。</li>
+        <li>先在目标目录写入隐藏临时文件 <code>.kmp-updater-&lt;uuid&gt;.part</code> 并 <code>fsync</code>，再原子无覆盖落盘到最终路径（优先 <code>Files.createLink</code> / 配合 <code>CREATE_NEW</code> 语义防并发竞争）；异常时清理临时文件并返回 <code>Failed(FallbackSaveFailed)</code>。</li>
+        <li>回退保存后保留 SDK 下载目录中的原完成文件，沿用既有 7 天自动清理机制。</li>
+      </ul>
+    </li>
+  </ul>
+
+  <h3>5. 退出旧进程</h3>
+  <p><code>exitLinuxDebOldProcess()</code> 默认调用 <code>kotlin.system.exitProcess(0)</code>，允许 JVM 正常执行已注册的 shutdown hooks 后退出旧进程。宿主可按需要覆盖此回调，例如先提示保存未落盘文档、调用 Compose Desktop 的 <code>exitApplication()</code>，或在退出前自行拉起新安装的二进制。</p>
+</section>
+
+<section id="compose">
+  <h2>Compose 接入</h2>
+  <pre><code>// updater-compose · jvmMain（放在宿主 MaterialTheme 内，持续挂载）
+val controller = rememberUpdateController(checker, browserOpener, downloader)
+DesktopUpdateHost(
+    controller = controller,
+    foreground = foreground,
+    // 可选：覆盖安装完成后的默认退出旧进程实现（默认调用 exitLinuxDebOldProcess()）
+    onExitAfterInstall = ::exitApplication,
+)</code></pre>
+  <ul>
+    <li><strong>扩展性设计：</strong>在 <code>updater-compose</code> 新增 <code>jvmMain</code> 源集并提供 <code>DesktopUpdateHost</code>、<code>DesktopInstallStrings</code>（内置 <code>Chinese</code> / <code>English</code> 默认文案）。当 <code>release.target.os == UpdateOs.Linux &amp;&amp; release.packageType == "deb"</code> 时，下载完成页自动启用 DEB 安装流程；其他桌面平台与包类型（Windows MSI、macOS DMG、Linux AppImage 等）透传给原有 <code>UpdateHost</code> 与可选 <code>completedAction</code>，后续补齐其他桌面格式时宿主无需更换入口。</li>
+    <li><strong>失焦保活（关键细节）：</strong>在桌面端，系统弹出 PolicyKit 密码框会导致主窗口暂时失焦（<code>foreground</code> 变为 <code>false</code>）。因此 <code>DesktopUpdateHost</code> 必须持续挂载在组合中，将安装协程与安装状态保留在 <code>foreground</code> 判断之外——窗口失焦仅隐藏弹窗，<strong>绝不取消进行中的安装任务</strong>；待认证完成窗口恢复前台后，用户立即看到进行中或结果反馈。</li>
+    <li><strong>安装成功与退出旧进程：</strong><code>DesktopUpdateHost</code> 参数默认 <code>onExitAfterInstall: () -&gt; Unit = { exitLinuxDebOldProcess() }</code>。安装成功后展示结果弹窗，主按钮「退出应用」直接执行该回调，次按钮「稍后退出」仅关闭弹窗；宿主无需额外代码即可具备默认退出旧进程能力，也可传入自定义回调覆盖。</li>
+    <li><strong>回退保存与打开目录：</strong>收到 <code>SavedToDownloads</code> 时，弹窗展示回退原因与可选择的保存路径，主按钮为「打开下载目录」（优先 <code>Desktop.open</code>，Linux 明确失败时回退 <code>xdg-open</code> 目标目录），次按钮为「完成」。</li>
+    <li><strong>向后兼容：</strong>通用 <code>UpdateHost</code> 与 <code>CompletedDownloadAction</code> 保持原有签名与行为不变。</li>
+  </ul>
+  <p class="refs"><a href="../../updater-compose/src/commonMain/kotlin/top/ntutn/updater/compose/DownloadHost.kt">现有下载弹窗</a> · <a href="../../updater-compose/src/androidMain/kotlin/top/ntutn/updater/compose/AndroidUpdateHost.kt">Android 入口参考</a> · <a href="../../sample-desktop/src/main/kotlin/top/ntutn/updater/sample/Main.kt">桌面示例入口</a></p>
+</section>
+
+<section id="delivery">
+  <h2>实施与验收</h2>
+  <ol>
+    <li><strong>核心库实现（<code>updater</code>）：</strong>泛化 <code>JvmDownloadFileStore</code> 的完成包交接；在 <code>jvmMain</code> 抽离 <code>internal</code> 命令执行与环境探测接口，实现 <code>requestLinuxDebUpdateInstall</code>、下载目录解析与原子无覆盖回退保存、<code>exitLinuxDebOldProcess</code>。</li>
+    <li><strong>Compose 封装（<code>updater-compose</code>）：</strong>新增 <code>jvmMain</code> 源集，实现 <code>DesktopUpdateHost</code> 与 <code>DesktopInstallStrings</code>；保持与通用 <code>UpdateHost</code> 兼容。</li>
+    <li><strong>示例与联调工具：</strong>将 <a href="../../sample-desktop/src/main/kotlin/top/ntutn/updater/sample/Main.kt">sample-desktop</a> 接入 <code>DesktopUpdateHost</code>（Linux 下默认包类型可方便切换 <code>deb</code>）；在 <a href="../../scripts/server-fixture/SdkFixture.kt">SdkFixture.kt</a> 增加 <code>KMP_UPDATER_FIXTURE_DEB</code> / <code>KMP_UPDATER_FIXTURE_DEB_VERSION_CODE</code> 支持（参考 <code>sdk-apk</code> 发布 <code>sdk-deb</code> 及 SHA-512 摘要）；更新 <code>README.md</code>。</li>
+  </ol>
+
+  <div class="table"><table>
+    <thead><tr><th scope="col">验收项目</th><th scope="col">通过条件</th></tr></thead>
+    <tbody>
+      <tr><td>文件交接与安全</td><td>拒绝外部自制 <code>DownloadedFile</code>、非 <code>.deb</code> 后缀、符号链接、目录穿越、已删除或大小变化文件；并发调用返回 <code>Busy</code>；命令全部通过参数数组执行，不经 shell 拼接。</td></tr>
+      <tr><td>预检与不检项</td><td>损坏归档返回 <code>InvalidDeb</code>；架构不匹配返回 <code>ArchitectureMismatch</code>；<code>all</code> 及匹配本机/外部架构通过。验证不因包名差异或本机未安装/同版本而被 SDK 预检拦截。</td></tr>
+      <tr><td>提权安装与分类</td><td>单测覆盖 <code>exit=0</code>（<code>Installed</code>）、<code>exit=126</code>（<code>Cancelled</code>）、<code>exit=127</code> 普通认证失败（<code>AuthorizationDenied</code>）、<code>exit=127</code> 无 Polkit 代理（回退 <code>ElevationUnavailable</code>）、dpkg/apt 锁冲突（<code>PackageManagerBusy</code>）、其他非零（<code>InstallFailed</code>）及 root 直跑路径。</td></tr>
+      <tr><td>环境回退保存</td><td>非 Linux、缺失 <code>dpkg-deb</code>/<code>apt-get</code>/<code>pkexec</code>、无 <code>DISPLAY</code>/<code>WAYLAND_DISPLAY</code> 均自动保存到下载目录并返回 <code>SavedToDownloads</code>；验证 XDG <code>user-dirs.dirs</code> 解析、同名文件递增编号不覆盖、写入失败清理临时文件并返回 <code>FallbackSaveFailed</code>。</td></tr>
+      <tr><td>失焦保活与取消安全</td><td>Compose 弹窗弹出系统认证框导致 <code>foreground=false</code> 时不取消安装任务；已拉起的 <code>pkexec</code>/<code>apt-get</code> 进程不被强杀，结束后正确释放互斥锁与任务锁。</td></tr>
+      <tr><td>退出旧进程</td><td>安装成功后默认「退出应用」执行 SDK 默认退出实现；传入自定义 <code>onExitAfterInstall</code> 时优先执行宿主覆盖逻辑；点「稍后退出」仅关弹窗不退出。</td></tr>
+      <tr><td>本机真实 DEB 升级</td><td>使用 <code>sample-desktop</code> 的 <code>packageDeb</code> 构建两个版本（如 <code>0.4.0</code> → <code>0.5.0</code>），通过本地 fixture 的 <code>sdk-deb</code> 走完下载、摘要校验、Polkit 认证、<code>apt-get</code> 覆盖安装、<code>dpkg-query</code> 核验新版本及旧进程退出。</td></tr>
+      <tr><td>回归与发布验证</td><td><code>:updater:jvmTest</code>、<code>:updater:testAndroidHostTest</code>、<code>:updater-compose:jvmTest</code>、<code>:updater-compose:testAndroidHostTest</code> 及 <code>publishToMavenLocal</code> 消费方构建全部通过，确认 Android APK 安装与既有下载无回归。</td></tr>
+    </tbody>
+  </table></div>
+  <p class="refs"><a href="../../sample-desktop/build.gradle.kts">桌面打包配置（TargetFormat.Deb）</a> · <a href="../../scripts/server-fixture/SdkFixture.kt">本地联调 fixture</a> · <a href="../../README.md">接入与构建说明</a></p>
+</section>
+</main>
+</body>
+</html>

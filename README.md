@@ -6,8 +6,8 @@
 
 ## 模块与依赖
 
-- `updater` / `com.github.zerofancy.kmp-updater:kmp-updater:v0.4.0`：提供更新检测、流式下载、文件校验及 Android 安装 API。
-- `updater-compose` / `com.github.zerofancy.kmp-updater:kmp-updater-compose:v0.4.0`：可选 Material 3 提示与状态控制器，传递依赖核心。
+- `updater` / `com.github.zerofancy.kmp-updater:kmp-updater:v0.5.0`：提供更新检测、流式下载、文件校验及 Android / Linux DEB 安装 API。
+- `updater-compose` / `com.github.zerofancy.kmp-updater:kmp-updater-compose:v0.5.0`：可选 Material 3 提示与状态控制器，传递依赖核心。
 - `sample-shared`、`sample-android`、`sample-desktop`：可配置的 Android / 桌面示例。
 
 在宿主的 `settings.gradle.kts` 添加 JitPack 仓库：
@@ -25,9 +25,9 @@ dependencyResolutionManagement {
 ```
 
 JitPack 版本包含标签的 `v` 前缀，使用上述各库坐标以保留 KMP 平台变体。
-也可从源码执行 `publishToMavenLocal`，以 `io.github.zerofancy:kmp-updater[-compose]:0.4.0`
+也可从源码执行 `publishToMavenLocal`，以 `io.github.zerofancy:kmp-updater[-compose]:0.5.0`
 坐标配合 `mavenLocal()` 消费。[GitHub Releases](https://github.com/zerofancy/kmp-updater/releases)
-同时提供 0.4.0 的离线 Maven 仓库 ZIP，解压后可添加 `maven { url = uri("/path/to/kmp-updater-0.4.0-maven") }`。
+同时提供 0.5.0 的离线 Maven 仓库 ZIP，解压后可添加 `maven { url = uri("/path/to/kmp-updater-0.5.0-maven") }`。
 源码构建需要 JDK 21、Android SDK 37；
 库 JVM 字节码目标为 11，桌面示例使用 JDK 21 打包。Compose Multiplatform 1.12.1、Material 3 1.9.0、
 Kotlin 2.4.20 为本版验证基线，版本集中在 `gradle/libs.versions.toml`。
@@ -36,7 +36,7 @@ Kotlin 2.4.20 为本版验证基线，版本集中在 `gradle/libs.versions.toml
 
 ```kotlin
 commonMain.dependencies {
-    implementation("com.github.zerofancy.kmp-updater:kmp-updater-compose:v0.4.0")
+    implementation("com.github.zerofancy.kmp-updater:kmp-updater-compose:v0.5.0")
     // 无默认 UI 时只引用 kmp-updater。
 }
 ```
@@ -236,6 +236,29 @@ Android 12 以下仍用 APK Intent，用户在系统界面确认；此路径不�
 Session 路径在提交前已复制 APK，不需要额外保护原文件；准备失败或取消会放弃未提交的 Session。
 [Android 安装 spec](docs/specs/android-apk-install.html)。
 
+## Linux DEB 安装
+
+JVM 桌面宿主在 Debian / Ubuntu 及其衍生发行版上，可以把桌面下载器交付的 `.deb` 交给系统安装流程。
+
+Compose 桌面宿主在 `jvmMain` 使用 `DesktopUpdateHost`（保持挂载，窗口因系统认证框暂时失焦时不取消安装）：
+
+```kotlin
+val controller = rememberUpdateController(checker, browserOpener, downloader)
+DesktopUpdateHost(
+    controller = controller,
+    foreground = foreground,
+    // 默认提供退出旧进程实现（exitLinuxDebOldProcess()），宿主可按需覆盖。
+    onExitAfterInstall = ::exitApplication,
+)
+```
+
+自定义界面可直接调用 `requestLinuxDebUpdateInstall(downloader, file, options)`：
+- 预检仅核对 SDK 下载文件归属与完整性、`.deb` 归档有效性及系统架构兼容；不检查包名归属或比较本机已装版本。
+- 主路径使用 `pkexec /usr/bin/env DEBIAN_FRONTEND=noninteractive /usr/bin/apt-get install -y ... -- <path>`（root 环境跳过 `pkexec`），明确返回 `Installed`、`Cancelled`（用户取消认证）或分类失败（认证拒绝、包管理器锁占用、安装失败等）。已提交的系统安装进程不会被强杀。
+- 当平台不是 Linux、缺少 Debian 安装工具或缺少图形提权认证代理时，自动将 `.deb` 原子无覆盖保存到用户下载目录（按 `options.fallbackDownloadsDirectory` → `XDG_DOWNLOAD_DIR` → `~/Downloads` 解析），返回 `SavedToDownloads` 并在 UI 提供「打开下载目录」。
+- 安装成功后由 `exitLinuxDebOldProcess()` 提供默认退出旧进程实现（`exitProcess(0)`），宿主可覆盖。
+[Linux DEB 安装 spec](docs/specs/linux-deb-install.html)。
+
 ## 网络、URL 与生命周期
 
 默认只允许 HTTPS。`baseUrl` 是 origin，可带端口及根 `/`，不支持子路径、凭据、查询或片段。
@@ -323,7 +346,7 @@ adb shell dumpsys package top.ntutn.updater.sample
 
 ## 发布
 
-库通过 [JitPack](https://jitpack.io/#zerofancy/kmp-updater/v0.4.0) 分发，未发布 Maven Central。
+库通过 [JitPack](https://jitpack.io/#zerofancy/kmp-updater/v0.5.0) 分发，未发布 Maven Central。
 `jitpack.yml` 配置 JDK 21、安装 Android SDK 37，只发布两个库的六个 Android / JVM / KMP 模块。
 JitPack 构建会设置 POM 与 Gradle Module Metadata 的平台引用和传递依赖，并额外提供无分类名的
 源码 ZIP，避开服务端改写源码 JAR 链接的问题；标准源码 JAR 也会保留。普通源码构建仍使用
@@ -334,11 +357,11 @@ JitPack 构建会设置 POM 与 Gradle Module Metadata 的平台引用和传递�
 
 ```bash
 ./gradlew :updater:publishToMavenLocal :updater-compose:publishToMavenLocal
-python3 scripts/package-maven-release.py 0.4.0
+python3 scripts/package-maven-release.py 0.5.0
 ```
 
 打包脚本会检查模块元数据、同版本依赖与共享下载源码，产物为
-`build/releases/kmp-updater-0.4.0-maven.zip` 和对应 `.zip.sha256`。
+`build/releases/kmp-updater-0.5.0-maven.zip` 和对应 `.zip.sha256`。
 用解压目录单独验证消费者后，将上述两个文件附到对应 GitHub Release。
 
 ## 来源与许可证
